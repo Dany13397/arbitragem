@@ -2311,7 +2311,7 @@ function parseSMSText(sms) {
 
   // Venue: after PAV until <
   const venueMatch = afterThird.match(/PAV[\s.]+([^<]+)</i) || afterThird.match(/^([^<]+)</);
-  result.venue = venueMatch ? venueMatch[1].trim() : '?';
+  result.venue = venueMatch ? normalizeVenue(venueMatch[1]) : '?';
 
   // Location: between < and >
   const locMatch = afterThird.match(/<([^>]+)>/);
@@ -2343,6 +2343,12 @@ function parseSMSText(sms) {
   }
 
   return result;
+}
+
+// Remove "P"/"PAV." solto à frente e passa a Title Case (ex: "P DRAGaO ARENA" → "Dragao Arena")
+function normalizeVenue(str) {
+  const s = String(str).replace(/^\s*(PAV[\s.]+|P\s+)/i, '').trim().replace(/\s+/g, ' ');
+  return s ? s.toLowerCase().replace(/(^|[\s\-\/(])(\p{L})/gu, (m, p, c) => p + c.toUpperCase()) : '?';
 }
 
 function parseOfficials(str, myRole) {
@@ -2535,7 +2541,7 @@ function parseSMS() {
   document.getElementById('detail-date').textContent = currentParsed.date;
   document.getElementById('detail-time').textContent = currentParsed.time;
   document.getElementById('detail-venue').textContent = 'Pav. ' + currentParsed.venue;
-  document.getElementById('detail-location').textContent = currentParsed.location;
+  document.getElementById('detail-location').textContent = currentParsed.location === '?' ? '—' : currentParsed.location;
 
   const tbody = document.getElementById('officials-body');
   tbody.innerHTML = '';
