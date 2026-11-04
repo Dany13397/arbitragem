@@ -2240,8 +2240,12 @@ const HOME_ADDRESS = 'Rua de Santa Justa, 4705-353 Braga, Portugal';
 async function calcDistance(venue, location) {
   // Normaliza texto: converte para Title Case para melhor geocodificação
   const titleCase = str => str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-  const v = titleCase(venue);
-  const l = titleCase(location);
+  // Limpa o pavilhão: remove "P"/"PAV." solto à frente; ignora local vazio ("?")
+  const cleanVenue = String(venue || '').replace(/^\s*(PAV[\s.]+|P\s+)/i, '').trim();
+  const cleanLoc = (location && location !== '?') ? location.trim() : '';
+  if (!cleanVenue && !cleanLoc) return null;
+  const v = titleCase(cleanVenue);
+  const l = titleCase(cleanLoc);
 
   const tryFetch = async (destination) => {
     try {
@@ -2258,11 +2262,13 @@ async function calcDistance(venue, location) {
   };
 
   // Tentativas por ordem: pavilhão+local, só local, local+distrito implícito
-  const km1 = await tryFetch(`${v}, ${l}, Portugal`);
+  const km1 = await tryFetch([v, l, 'Portugal'].filter(Boolean).join(', '));
   if (km1 !== null) return km1;
 
-  const km2 = await tryFetch(`${l}, Portugal`);
-  if (km2 !== null) return km2;
+  if (l) {
+    const km2 = await tryFetch(`${l}, Portugal`);
+    if (km2 !== null) return km2;
+  }
 
   return null;
 }
