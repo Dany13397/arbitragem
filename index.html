@@ -1126,6 +1126,17 @@
           <div class="calc-section">
             <h3>Cálculo de Honorários</h3>
 
+            <div class="km-input-row" id="tp-escalao-row" style="display:none;">
+              <label>Escalão da Taça (equipa de divisão mais alta):</label>
+              <select id="tp-escalao" onchange="setTPEscalao()" style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);padding:6px 10px;font-size:16px;">
+                <option value="">— escolher —</option>
+                <option value="TP FTS LIGA">Liga</option>
+                <option value="TP FTS 2D">2.ª Divisão</option>
+                <option value="TP FTS 3D">3.ª Divisão</option>
+                <option value="TP FTS DIST">Distrital</option>
+              </select>
+            </div>
+
             <div class="km-input-row">
               <label>Distância Braga → Pavilhão:</label>
               <input type="number" id="km-input" placeholder="0" min="0" oninput="recalculate()">
@@ -2533,6 +2544,11 @@ function parseSMS() {
     tbody.appendChild(tr);
   });
 
+  // Taça de Portugal vem sem escalão na mensagem: escolher à mão
+  const needsTP = currentParsed.source === 'fpf' && currentParsed.competition.trim() === 'TP FTS';
+  document.getElementById('tp-escalao-row').style.display = needsTP ? 'flex' : 'none';
+  document.getElementById('tp-escalao').value = '';
+
   document.getElementById('km-input').value = '';
   document.getElementById('ref1a-input').value = '';
   document.getElementById('ref1a-row').style.display = currentParsed.myRole !== '1A' && currentParsed.source !== 'afb' ? 'block' : 'none';
@@ -2566,6 +2582,13 @@ function parseSMS() {
     kmStatus.textContent = '⚠️ Erro — introduz manualmente';
     console.error('Erro Maps:', err);
   });
+}
+
+function setTPEscalao() {
+  if (!currentParsed) return;
+  currentParsed.competition = document.getElementById('tp-escalao').value || 'TP FTS';
+  document.getElementById('badge-comp').textContent = currentParsed.competition;
+  recalculate();
 }
 
 function recalculate() {
@@ -2622,6 +2645,10 @@ function fmt(v) {
 // ──────────────────────────────────────────────
 async function saveNomeacao() {
   if (!currentParsed) return;
+  if (currentParsed.source === 'fpf' && currentParsed.competition.trim() === 'TP FTS') {
+    alert('Escolhe o escalão da Taça de Portugal antes de guardar.');
+    return;
+  }
   const btn = document.querySelector('.btn-success');
   btn.textContent = 'A guardar...';
   btn.disabled = true;
