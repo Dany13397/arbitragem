@@ -3763,7 +3763,7 @@ function renderStatsContent() {
     updateIncomeTotals();
   }
 
-  // ── A receber por mês líquido (FPF): bruto − IRS sobre a parte tributável ──
+  // ── A receber por mês líquido (FPF): bruto − IRS sobre o bruto todo (kms incluídos) ──
   {
     const mNames = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     const nm = {};
@@ -3781,7 +3781,7 @@ function renderStatsContent() {
     _netEst = {};
     keys.forEach(k => {
       const m = nm[k];
-      const taxable = m.gross - m.exempt;
+      const taxable = m.gross; // a FPF retém IRS sobre o valor todo, kms incluídos
       const irs = taxable * IRS_RETENCAO;
       _netEst[k] = { gross: m.gross, exempt: m.exempt, taxable, irs, net: m.gross - irs };
     });
@@ -3795,7 +3795,6 @@ function renderStatsContent() {
           <thead><tr style="color:var(--muted);font-size:11px;text-transform:uppercase;font-family:inherit;">
             <th style="text-align:left;padding:6px;">Mês</th>
             <th style="text-align:right;padding:6px;">Bruto</th>
-            <th style="text-align:right;padding:6px;">Isento (kms)</th>
             <th style="text-align:right;padding:6px;">Tributável</th>
             <th style="text-align:right;padding:6px;">IRS ${Math.round(IRS_RETENCAO * 100)}%</th>
             <th style="text-align:right;padding:6px;">Líquido</th>
@@ -3809,7 +3808,6 @@ function renderStatsContent() {
               return `<tr style="border-top:1px solid var(--border);">
                 <td style="padding:8px 6px;font-family:inherit;">${mNames[parseInt(mo) - 1]} ${y}</td>
                 <td style="text-align:right;padding:8px 6px;">${fmt(e.gross)}</td>
-                <td style="text-align:right;padding:8px 6px;color:var(--muted);">${fmt(e.exempt)}</td>
                 <td style="text-align:right;padding:8px 6px;">${fmt(e.taxable)}</td>
                 <td style="text-align:right;padding:8px 6px;color:#ef4444;">−${fmt(e.irs)}</td>
                 <td style="text-align:right;padding:8px 6px;font-weight:700;">${fmt(e.net)}</td>
@@ -3821,7 +3819,6 @@ function renderStatsContent() {
           <tfoot><tr style="border-top:2px solid var(--border);font-weight:700;">
             <td style="padding:8px 6px;">Total</td>
             <td style="text-align:right;padding:8px 6px;">${fmt(tot('gross'))}</td>
-            <td style="text-align:right;padding:8px 6px;color:var(--muted);">${fmt(tot('exempt'))}</td>
             <td style="text-align:right;padding:8px 6px;">${fmt(tot('taxable'))}</td>
             <td style="text-align:right;padding:8px 6px;color:#ef4444;">−${fmt(tot('irs'))}</td>
             <td style="text-align:right;padding:8px 6px;">${fmt(tot('net'))}</td>
@@ -3829,7 +3826,7 @@ function renderStatsContent() {
             <td id="net-diff-total" style="text-align:right;padding:8px 6px;"></td>
           </tr></tfoot>
         </table>
-        <div style="font-size:11px;color:var(--muted);margin-top:10px;">Estimativa: kms isentos de IRS, o resto (prémios, refeições, perda salarial) sujeito a retenção de ${Math.round(IRS_RETENCAO * 100)}%. Inclui jogos e recibos FPF.</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:10px;">Estimativa: a FPF retém ${Math.round(IRS_RETENCAO * 100)}% de IRS sobre o bruto todo (prémios, kms, refeições, perda salarial). Inclui jogos e recibos FPF.</div>
       </div>` : '<div class="empty-state"><div>Sem dados no período.</div></div>';
     updateNetTotals();
   }
