@@ -3752,7 +3752,11 @@ function renderMonthSummary() {
   const netFpf = grossFpf - irs;
   const all = [...fpfG, ...afbG, ...recF, ...recC];
   const paid = sum(all.filter(x => x.paid));
-  const pending = sum(all.filter(x => !x.paid));
+  // Por receber, separado por instituição (itens para o detalhe ao clicar)
+  const pendFpfItems = [...fpfG.filter(x => !x.paid).map(g => gameStatItem(g)), ...recF.filter(x => !x.paid).map(reciboStatItem)];
+  const pendAfbItems = [...afbG.filter(x => !x.paid).map(g => gameStatItem(g)), ...recC.filter(x => !x.paid).map(catStatItem)];
+  const sumI = l => l.reduce((a, i) => a + i.amount, 0);
+  const mLabel = mNames[parseInt(k.split('-')[1]) - 1];
   const real = loadRealNet()[k];
   const nGames = fpfG.length + afbG.length;
   const kmDone = sum([...fpfG, ...afbG], 'km');
@@ -3775,13 +3779,14 @@ function renderMonthSummary() {
         <div class="sub">${afbG.length} jogo${afbG.length !== 1 ? 's' : ''}${recC.length ? ' · ' + recC.length + ' CAT' : ''}</div></div>
       <div class="big-stat"><div class="label">Já recebido</div><div class="value" style="color:#22c55e;">${fmt(paid)}</div>
         <div class="sub">marcado como pago</div></div>
-      <div class="big-stat"><div class="label">Por receber</div><div class="value" style="color:#f59e0b;">${fmt(pending)}</div>
-        <div class="sub">por marcar como pago</div></div>
+      <div class="big-stat" ${statClick('ms-pend-fpf', 'Por receber FPF — ' + mLabel, pendFpfItems)}><div class="label">Por receber FPF</div><div class="value" style="color:#f59e0b;">${fmt(sumI(pendFpfItems))}</div>
+        <div class="sub">${pendFpfItems.length} por pagar · toca para ver</div></div>
+      <div class="big-stat" ${statClick('ms-pend-afb', 'Por receber AFB — ' + mLabel, pendAfbItems)}><div class="label">Por receber AFB</div><div class="value" style="color:#f59e0b;">${fmt(sumI(pendAfbItems))}</div>
+        <div class="sub">${pendAfbItems.length} por pagar · toca para ver</div></div>
     </div>`;
 }
 
 function renderStatsContent() {
-  renderMonthSummary();
   const all  = filterByPeriod(_allNomeacoesCache.length ? _allNomeacoesCache : _listaCache);
   const fpf  = all.filter(n => !n.source || n.source === 'fpf');
   const afb  = all.filter(n => n.source === 'afb');
@@ -3810,6 +3815,7 @@ function renderStatsContent() {
   const grandTotal = grandFpf + grandAfb;
 
   _statDetails = {};
+  renderMonthSummary(); // depois de limpar _statDetails: os cartões do resumo registam aqui o seu detalhe
   const itFpf = [...fpf.map(g => gameStatItem(g)), ...recibosFpf.map(r => reciboStatItem(r))];
   const itAfb = [...afb.map(g => gameStatItem(g)), ...cat.map(catStatItem)];
   const itRecFpf = recibosFpf.map(r => reciboStatItem(r));
