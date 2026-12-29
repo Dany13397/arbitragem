@@ -1,4 +1,4 @@
-const CACHE = 'arbitro-v2';
+const CACHE = 'arbitro-v3';
 const SHELL = ['/', '/index.html', '/css/style.css', '/js/app.js'];
 
 self.addEventListener('install', e => {

@@ -945,3 +945,9 @@
       align-items: center;
       justify-content: center;
     }
+
+/* Resumo do mês: 2 colunas e números mais compactos */
+.month-summary { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.month-summary .big-stat { padding: 14px; }
+.month-summary .big-stat .value { font-size: 22px; }
+.month-summary .big-stat .sub { font-size: 11px; }

@@ -47,10 +47,9 @@
     <div class="sub">Gestão de Nomeações — Dany Garcez</div>
   </div>
   <div class="tabs">
-    <button class="tab-btn active" onclick="showView('nova')">Nova Nomeação</button>
-    <button class="tab-btn" onclick="showView('lista')">FPF</button>
-    <button class="tab-btn" onclick="showView('afb')">AFB</button>
-    <button class="tab-btn" onclick="showView('stats')">Estatísticas</button>
+    <button class="tab-btn active" onclick="showView('nova')">Início</button>
+    <button class="tab-btn" onclick="showView('jogos')">Jogos</button>
+    <button class="tab-btn" onclick="showView('stats')">Dinheiro</button>
     <button class="tab-btn" onclick="showView('ranking')">Classificações</button>
   </div>
   <button class="cal-btn" onclick="showCalendarModal()" title="Sincronizar com Calendário iOS">📅</button>
@@ -88,20 +87,16 @@
 
 <nav class="bottom-nav" id="bottom-nav">
   <button class="nav-btn active" id="nav-nova" onclick="showView('nova')">
-    <span class="nav-icon">➕</span>
-    <span>Nova</span>
+    <span class="nav-icon">🏠</span>
+    <span>Início</span>
   </button>
-  <button class="nav-btn" id="nav-lista" onclick="showView('lista')">
+  <button class="nav-btn" id="nav-lista" onclick="showView('jogos')">
     <span class="nav-icon">📋</span>
-    <span>FPF</span>
-  </button>
-  <button class="nav-btn" id="nav-afb" onclick="showView('afb')">
-    <span class="nav-icon">🏟️</span>
-    <span>AFB</span>
+    <span>Jogos</span>
   </button>
   <button class="nav-btn" id="nav-stats" onclick="showView('stats')">
-    <span class="nav-icon">📊</span>
-    <span>Estatísticas</span>
+    <span class="nav-icon">💰</span>
+    <span>Dinheiro</span>
   </button>
   <button class="nav-btn" id="nav-ranking" onclick="showView('ranking')">
     <span class="nav-icon">🏆</span>
@@ -109,13 +104,15 @@
   </button>
 </nav>
 
-<!-- ══════════════════ NOVA NOMEAÇÃO ══════════════════ -->
+<!-- ══════════════════ INÍCIO ══════════════════ -->
 <div class="view active" id="view-nova">
   <div class="container">
 
     <div id="next-game-widget"></div>
 
-    <div class="sms-box">
+    <button class="btn btn-primary" id="sms-open-btn" style="width:100%;padding:16px;font-size:16px;margin-bottom:14px;" onclick="toggleSmsBox()">📩 Colar SMS de nomeação</button>
+
+    <div class="sms-box" id="sms-box" style="display:none;">
       <label>Colar SMS de Nomeação</label>
       <textarea id="sms-input" placeholder="Cola aqui a mensagem SMS recebida..."></textarea>
       <div class="btn-row">
@@ -217,6 +214,11 @@
       </div>
 
     </div>
+    <div class="stats-section" style="margin-top:8px;">
+      <div class="section-title">Este mês</div>
+      <div id="s-month-summary"></div>
+    </div>
+
   </div>
 </div>
 
@@ -224,16 +226,16 @@
 <div class="view" id="view-lista">
   <div class="container">
 
-    <!-- Sub-tabs FPF -->
+    <!-- Filtro de instituição -->
     <div style="display:flex;background:var(--surface2);border-radius:10px;padding:3px;gap:2px;margin-bottom:18px;">
-      <button id="fpf-sub-nomeacoes" class="period-mode-btn active" onclick="showFpfSub('nomeacoes')">Nomeações</button>
-      <button id="fpf-sub-recibos"   class="period-mode-btn"        onclick="showFpfSub('recibos')">Recibos</button>
+      <button id="jogos-f-fpf"   class="period-mode-btn active" onclick="setJogosFiltro('fpf')">FPF</button>
+      <button id="jogos-f-afb"   class="period-mode-btn"        onclick="setJogosFiltro('afb')">AFB</button>
+      <button id="jogos-f-todos" class="period-mode-btn"        onclick="setJogosFiltro('todos')">Todos</button>
     </div>
 
-    <!-- ── Sub: Nomeações ── -->
     <div id="fpf-pane-nomeacoes">
       <div class="nomeacoes-header">
-        <h2>Nomeações</h2>
+        <h2>FPF — Nomeações</h2>
         <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" onclick="openAddManual()">+ Adicionar</button>
       </div>
       <div class="period-selector" id="period-selector-lista"></div>
@@ -269,29 +271,6 @@
       <div id="lista-content"></div>
     </div>
 
-    <!-- ── Sub: Recibos ── -->
-    <div id="fpf-pane-recibos" style="display:none;">
-      <div class="nomeacoes-header">
-        <h2>Outros Recibos</h2>
-        <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" onclick="openAddRecibo()">+ Adicionar</button>
-      </div>
-      <div id="recibos-content"><p style="color:var(--muted);text-align:center;padding:40px 0;">Sem recibos registados.</p></div>
-    </div>
-
-  </div>
-</div>
-
-<!-- ══════════════════ AFB ══════════════════ -->
-<div class="view" id="view-afb">
-  <div class="container">
-
-    <!-- Sub-tabs AFB -->
-    <div style="display:flex;background:var(--surface2);border-radius:10px;padding:3px;gap:2px;margin-bottom:18px;">
-      <button id="afb-sub-nomeacoes" class="period-mode-btn active" onclick="showAfbSub('nomeacoes')">Nomeações</button>
-      <button id="afb-sub-cat"       class="period-mode-btn"       onclick="showAfbSub('cat')">CAT</button>
-    </div>
-
-    <!-- ── Sub: Nomeações AFB ── -->
     <div id="afb-pane-nomeacoes">
       <div class="nomeacoes-header">
         <h2>AFB — Nomeações</h2>
@@ -300,16 +279,6 @@
       <div class="stats-row" id="afb-stats-row"></div>
       <div id="afb-financeiro"></div>
       <div id="afb-content"></div>
-    </div>
-
-    <!-- ── Sub: CAT ── -->
-    <div id="afb-pane-cat" style="display:none;">
-      <div class="nomeacoes-header">
-        <h2>CAT Futsal</h2>
-        <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" onclick="openAddCat()">+ Adicionar</button>
-      </div>
-      <div class="stats-row" id="cat-stats-row"></div>
-      <div id="cat-content"></div>
     </div>
 
   </div>
@@ -324,16 +293,12 @@
     <!-- Sub-tabs -->
     <div style="display:flex;background:var(--surface2);border-radius:10px;padding:3px;gap:2px;margin-bottom:18px;">
       <button id="stats-sub-financeiro" class="period-mode-btn active" onclick="showStatsSub('financeiro')">💰 Financeiro</button>
-      <button id="stats-sub-jogos"       class="period-mode-btn"       onclick="showStatsSub('jogos')">🏐 Jogos</button>
+      <button id="stats-sub-recibos"     class="period-mode-btn"       onclick="showStatsSub('recibos')">🧾 Recibos</button>
+      <button id="stats-sub-jogos"       class="period-mode-btn"       onclick="showStatsSub('jogos')">📈 Estatísticas</button>
     </div>
 
     <!-- ── Sub: Financeiro ── -->
     <div id="stats-pane-financeiro">
-
-      <div class="stats-section">
-        <div class="section-title">Resumo do Mês</div>
-        <div id="s-month-summary"></div>
-      </div>
 
       <div class="stats-section">
         <div class="section-title">Resumo Financeiro</div>
@@ -369,6 +334,26 @@
         <div id="s-recibos-breakdown"></div>
       </div>
 
+    </div>
+
+    <!-- ── Sub: Recibos ── -->
+    <div id="stats-pane-recibos" style="display:none;">
+    <div id="fpf-pane-recibos">
+      <div class="nomeacoes-header">
+        <h2>Recibos FPF</h2>
+        <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" onclick="openAddRecibo()">+ Adicionar</button>
+      </div>
+      <div id="recibos-content"><p style="color:var(--muted);text-align:center;padding:40px 0;">Sem recibos registados.</p></div>
+    </div>
+
+    <div id="afb-pane-cat">
+      <div class="nomeacoes-header">
+        <h2>CAT Futsal (AFB)</h2>
+        <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" onclick="openAddCat()">+ Adicionar</button>
+      </div>
+      <div class="stats-row" id="cat-stats-row"></div>
+      <div id="cat-content"></div>
+    </div>
     </div>
 
     <!-- ── Sub: Jogos ── -->

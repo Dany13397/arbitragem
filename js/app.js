@@ -655,6 +655,7 @@ function clearSMS() {
   document.getElementById('sms-input').value = '';
   document.getElementById('parsed-result').style.display = 'none';
   currentParsed = null;
+  toggleSmsBox(false);
 }
 
 let _manualSource = 'fpf';
@@ -1341,15 +1342,16 @@ let _statsSub = 'financeiro';
 
 function showStatsSub(sub) {
   _statsSub = sub;
-  document.getElementById('stats-pane-financeiro').style.display = sub === 'financeiro' ? '' : 'none';
-  document.getElementById('stats-pane-jogos').style.display      = sub === 'jogos'      ? '' : 'none';
-  document.getElementById('stats-sub-financeiro').className = 'period-mode-btn' + (sub === 'financeiro' ? ' active' : '');
-  document.getElementById('stats-sub-jogos').className       = 'period-mode-btn' + (sub === 'jogos'      ? ' active' : '');
+  ['financeiro', 'recibos', 'jogos'].forEach(x => {
+    document.getElementById('stats-pane-' + x).style.display = sub === x ? '' : 'none';
+    document.getElementById('stats-sub-' + x).className = 'period-mode-btn' + (sub === x ? ' active' : '');
+  });
   if (sub === 'jogos') renderStatsContent();
+  if (sub === 'recibos') { renderRecibos(); renderCat(); }
 }
 
-async function renderStats() {
-  // Para estatísticas precisamos de todos os jogos (FPF + AFB) e recibos (FPF + CAT)
+async function loadAllData() {
+  // Todos os jogos (FPF + AFB) e recibos (FPF + CAT) + valores reais por mês
   const [nomRes, recibosRes, catRes] = await Promise.all([
     db.from('nomeacoes').select('*').order('created_at', { ascending: false }),
     db.from('outros_recibos').select('*').order('date', { ascending: false }),
@@ -1364,7 +1366,10 @@ async function renderStats() {
   }
   if (!recibosRes.error && recibosRes.data) _allRecibosCache = recibosRes.data;
   if (!catRes.error && catRes.data) _allCatCache = catRes.data;
+}
 
+async function renderStats() {
+  await loadAllData();
   buildPeriodSelector('period-selector-stats');
   renderStatsContent();
 }
@@ -1389,8 +1394,8 @@ function sumList(list) {
 let _statDetails = {};
 const _esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-function statClick(id, title, items, showZero = false) {
-  _statDetails[id] = { title, items, showZero };
+function statClick(id, title, items, showZero = false, action = null) {
+  _statDetails[id] = { title, items, showZero, action };
   return `onclick="openStatDetail('${id}')"`;
 }
 
@@ -1406,6 +1411,28 @@ function reciboStatItem(r, field = 'total') {
 }
 function catStatItem(r) {
   return { date: r.date, title: r.activity || 'Atividade CAT', sub: `CAT${r.description ? ' · ' + r.description : ''} · ${r.paid ? '✓ recebido' : '○ pendente'}`, amount: r.total || 0 };
+}
+
+// Marca em bloco como pagos os itens de um cartão (ex.: tudo o que falta receber da FPF num mês)
+async function runStatAction(id) {
+  const d = _statDetails[id];
+  if (!d || !d.action || !d.action.rows.length) return;
+  const rows = d.action.rows;
+  const total = rows.reduce((s, r) => s + (r.o.total || 0), 0);
+  if (!confirm(`${d.action.label}?\n${rows.length} item(ns), ${fmt(total)}`)) return;
+  const by = {};
+  rows.forEach(r => (by[r.table] = by[r.table] || []).push(r));
+  try {
+    for (const [table, rs] of Object.entries(by)) {
+      const { error } = await db.from(table).update({ paid: true }).in('id', rs.map(r => r.o.id));
+      if (error) throw error;
+      rs.forEach(r => { r.o.paid = true; });
+    }
+  } catch (e) {
+    alert('Erro ao marcar como pago: ' + (e.message || e));
+  }
+  closeStatDetail();
+  renderMonthSummary();
 }
 
 function openStatDetail(id) {
@@ -1430,7 +1457,8 @@ function openStatDetail(id) {
     <div style="display:flex;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);font-weight:700;">
       <span>Total (${items.length})</span>
       <span style="font-family:Consolas,monospace;color:var(--accent);">${fmt(total)}</span>
-    </div>` : '<div class="empty-state"><div>Sem itens.</div></div>';
+    </div>
+    ${d.action && d.action.rows.length ? `<button class="btn btn-primary" style="width:100%;margin-top:14px;" onclick="runStatAction('${id}')">✓ ${_esc(d.action.label)}</button>` : ''}` : '<div class="empty-state"><div>Sem itens.</div></div>';
   document.getElementById('stat-detail-overlay').classList.add('open');
 }
 function closeStatDetail() {
@@ -1625,6 +1653,8 @@ function renderMonthSummary() {
   // Por receber, separado por instituição (itens para o detalhe ao clicar)
   const pendFpfItems = [...fpfG.filter(x => !x.paid).map(g => gameStatItem(g)), ...recF.filter(x => !x.paid).map(reciboStatItem)];
   const pendAfbItems = [...afbG.filter(x => !x.paid).map(g => gameStatItem(g)), ...recC.filter(x => !x.paid).map(catStatItem)];
+  const pendFpfRows = [...fpfG.filter(x => !x.paid).map(o => ({ table: 'nomeacoes', o })), ...recF.filter(x => !x.paid).map(o => ({ table: 'outros_recibos', o }))];
+  const pendAfbRows = [...afbG.filter(x => !x.paid).map(o => ({ table: 'nomeacoes', o })), ...recC.filter(x => !x.paid).map(o => ({ table: 'cat_atividades', o }))];
   const sumI = l => l.reduce((a, i) => a + i.amount, 0);
   const mLabel = mNames[parseInt(k.split('-')[1]) - 1];
   const real = loadRealNet()[k];
@@ -1638,7 +1668,7 @@ function renderMonthSummary() {
         ${keys.map(x => { const [yy, mm] = x.split('-'); return `<option value="${x}"${x === k ? ' selected' : ''}>${mNames[parseInt(mm) - 1]} ${yy}</option>`; }).join('')}
       </select>
     </div>
-    <div class="stats-grid">
+    <div class="stats-grid month-summary">
       <div class="big-stat"><div class="label">Total do mês</div><div class="value">${fmt(grossFpf + grossAfb)}</div>
         <div class="sub">${nGames} jogo${nGames !== 1 ? 's' : ''} · ${fpfG.length} FPF · ${afbG.length} AFB · ${Math.round(kmDone)} km</div></div>
       <div class="big-stat"><div class="label">FPF bruto</div><div class="value">${fmt(grossFpf)}</div>
@@ -1649,9 +1679,9 @@ function renderMonthSummary() {
         <div class="sub">${afbG.length} jogo${afbG.length !== 1 ? 's' : ''}${recC.length ? ' · ' + recC.length + ' CAT' : ''}</div></div>
       <div class="big-stat"><div class="label">Já recebido</div><div class="value" style="color:#22c55e;">${fmt(paid)}</div>
         <div class="sub">marcado como pago</div></div>
-      <div class="big-stat" ${statClick('ms-pend-fpf', 'Por receber FPF — ' + mLabel, pendFpfItems)}><div class="label">Por receber FPF</div><div class="value" style="color:#f59e0b;">${fmt(sumI(pendFpfItems))}</div>
+      <div class="big-stat" ${statClick('ms-pend-fpf', 'Por receber FPF — ' + mLabel, pendFpfItems, false, { label: 'Marcar tudo de ' + mLabel + ' (FPF) como pago', rows: pendFpfRows })}><div class="label">Por receber FPF</div><div class="value" style="color:#f59e0b;">${fmt(sumI(pendFpfItems))}</div>
         <div class="sub">${pendFpfItems.length} por pagar · toca para ver</div></div>
-      <div class="big-stat" ${statClick('ms-pend-afb', 'Por receber AFB — ' + mLabel, pendAfbItems)}><div class="label">Por receber AFB</div><div class="value" style="color:#f59e0b;">${fmt(sumI(pendAfbItems))}</div>
+      <div class="big-stat" ${statClick('ms-pend-afb', 'Por receber AFB — ' + mLabel, pendAfbItems, false, { label: 'Marcar tudo de ' + mLabel + ' (AFB) como pago', rows: pendAfbRows })}><div class="label">Por receber AFB</div><div class="value" style="color:#f59e0b;">${fmt(sumI(pendAfbItems))}</div>
         <div class="sub">${pendAfbItems.length} por pagar · toca para ver</div></div>
     </div>`;
 }
@@ -1685,7 +1715,6 @@ function renderStatsContent() {
   const grandTotal = grandFpf + grandAfb;
 
   _statDetails = {};
-  renderMonthSummary(); // depois de limpar _statDetails: os cartões do resumo registam aqui o seu detalhe
   const itFpf = [...fpf.map(g => gameStatItem(g)), ...recibosFpf.map(r => reciboStatItem(r))];
   const itAfb = [...afb.map(g => gameStatItem(g)), ...cat.map(catStatItem)];
   const itRecFpf = recibosFpf.map(r => reciboStatItem(r));
@@ -1923,41 +1952,53 @@ function renderStatsContent() {
 // ──────────────────────────────────────────────
 // NAVIGATION
 // ──────────────────────────────────────────────
+// 'lista' = Jogos/FPF, 'afb' = Jogos/AFB, 'jogos' = Jogos (último filtro usado)
+let _jogosFiltro = localStorage.getItem('jogos_filtro') || 'fpf';
 function showView(name) {
+  let filtro = null;
+  if (name === 'lista') { name = 'lista'; filtro = 'fpf'; }
+  else if (name === 'afb') { name = 'lista'; filtro = 'afb'; }
+  else if (name === 'jogos') { name = 'lista'; filtro = _jogosFiltro; }
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('view-' + name).classList.add('active');
-  const idx = { nova: 0, lista: 1, afb: 2, stats: 3, ranking: 4 }[name] ?? 0;
+  const idx = { nova: 0, lista: 1, stats: 2, ranking: 3 }[name] ?? 0;
   document.querySelectorAll('.tab-btn')[idx].classList.add('active');
   const navBtn = document.getElementById('nav-' + name);
   if (navBtn) navBtn.classList.add('active');
   window.scrollTo({ top: 0, behavior: 'instant' });
-  if (name === 'nova') renderNextGameWidget();
-  if (name === 'lista') renderLista();
+  if (name === 'nova') renderInicio();
+  if (name === 'lista') setJogosFiltro(filtro);
   if (name === 'stats') renderStats();
-  if (name === 'afb') renderAfb();
   if (name === 'ranking') renderClass();
 }
 
-let _fpfSub = 'nomeacoes';
-function showFpfSub(sub) {
-  _fpfSub = sub;
-  document.getElementById('fpf-pane-nomeacoes').style.display = sub === 'nomeacoes' ? '' : 'none';
-  document.getElementById('fpf-pane-recibos').style.display   = sub === 'recibos'   ? '' : 'none';
-  document.getElementById('fpf-sub-nomeacoes').className = 'period-mode-btn' + (sub === 'nomeacoes' ? ' active' : '');
-  document.getElementById('fpf-sub-recibos').className   = 'period-mode-btn' + (sub === 'recibos'   ? ' active' : '');
-  if (sub === 'recibos') renderRecibos();
+// ── Início ──
+async function renderInicio() {
+  renderNextGameWidget();
+  await loadAllData();
+  renderMonthSummary();
+}
+function toggleSmsBox(show) {
+  const box = document.getElementById('sms-box');
+  const open = show === undefined ? box.style.display === 'none' : show;
+  box.style.display = open ? '' : 'none';
+  if (open) setTimeout(() => document.getElementById('sms-input').focus(), 50);
 }
 
-let _afbSub = 'nomeacoes';
-function showAfbSub(sub) {
-  _afbSub = sub;
-  document.getElementById('afb-pane-nomeacoes').style.display = sub === 'nomeacoes' ? '' : 'none';
-  document.getElementById('afb-pane-cat').style.display       = sub === 'cat'       ? '' : 'none';
-  document.getElementById('afb-sub-nomeacoes').className = 'period-mode-btn' + (sub === 'nomeacoes' ? ' active' : '');
-  document.getElementById('afb-sub-cat').className       = 'period-mode-btn' + (sub === 'cat'       ? ' active' : '');
-  if (sub === 'cat') renderCat();
+// ── Jogos: filtro FPF | AFB | Todos ──
+function setJogosFiltro(f) {
+  if (!['fpf', 'afb', 'todos'].includes(f)) f = 'fpf';
+  _jogosFiltro = f;
+  try { localStorage.setItem('jogos_filtro', f); } catch (e) {}
+  document.getElementById('fpf-pane-nomeacoes').style.display = f === 'afb' ? 'none' : '';
+  document.getElementById('afb-pane-nomeacoes').style.display = f === 'fpf' ? 'none' : '';
+  ['fpf', 'afb', 'todos'].forEach(x => {
+    document.getElementById('jogos-f-' + x).className = 'period-mode-btn' + (x === f ? ' active' : '');
+  });
+  if (f !== 'afb') renderLista();
+  if (f !== 'fpf') renderAfb();
 }
 
 // ──────────────────────────────────────────────
@@ -3192,7 +3233,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-renderNextGameWidget();
+renderInicio();
 
 window.addEventListener('online',  () => { renderLista(); });
 window.addEventListener('offline', () => {
