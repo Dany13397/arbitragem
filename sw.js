@@ -1,5 +1,5 @@
-const CACHE = 'arbitro-v1';
-const SHELL = ['/', '/index.html'];
+const CACHE = 'arbitro-v2';
+const SHELL = ['/', '/index.html', '/css/style.css', '/js/app.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
@@ -30,7 +30,7 @@ self.addEventListener('fetch', e => {
   }
 
   // App shell: stale-while-revalidate
-  if (url.pathname === '/' || url.pathname === '/index.html') {
+  if (SHELL.includes(url.pathname)) {
     e.respondWith(
       caches.open(CACHE).then(async c => {
         const cached = await c.match(e.request);
