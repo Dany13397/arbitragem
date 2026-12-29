@@ -1279,6 +1279,11 @@
     <div id="stats-pane-financeiro">
 
       <div class="stats-section">
+        <div class="section-title">Resumo do Mês</div>
+        <div id="s-month-summary"></div>
+      </div>
+
+      <div class="stats-section">
         <div class="section-title">Resumo Financeiro</div>
         <div class="stats-grid" id="s-finance-cards"></div>
         <div id="s-breakdown"></div>
@@ -2268,6 +2273,41 @@ const HOME_ADDRESS = 'Rua de Santa Justa, 4705-353 Braga, Portugal';
 // ──────────────────────────────────────────────
 // GOOGLE MAPS
 // ──────────────────────────────────────────────
+// ── Tabela de km por pavilhão (aprendida dos km reais da FPF) ──
+let _kmPavCache = null;       // chave -> km (null = ainda não carregada)
+let _lastKmFromTable = false; // o último calcDistance veio da tabela?
+function kmPavKey(venue, location) {
+  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+  const v = norm(String(venue || '').replace(/^\s*(PAV[\s.]+|P\s+)/i, ''));
+  const l = (location && location !== '?') ? norm(location) : '';
+  return v + '|' + l;
+}
+async function loadKmPav() {
+  if (_kmPavCache) return _kmPavCache;
+  try {
+    const { data, error } = await db.from('km_pavilhoes').select('chave,km');
+    if (error) throw error;
+    _kmPavCache = {};
+    data.forEach(r => { _kmPavCache[r.chave] = Number(r.km); });
+    return _kmPavCache;
+  } catch (e) {
+    console.error('km_pavilhoes:', e);
+    return {};
+  }
+}
+async function saveKmPav(venue, location, km) {
+  const chave = kmPavKey(venue, location);
+  if (!chave.replace('|', '') || !(km > 0)) return;
+  try {
+    const { error } = await db.from('km_pavilhoes').upsert(
+      { chave, venue: venue || null, location: location || null, km, updated_at: new Date().toISOString() },
+      { onConflict: 'chave' });
+    if (error) throw error;
+    if (_kmPavCache) _kmPavCache[chave] = km;
+  } catch (e) { console.error('km_pavilhoes:', e); }
+}
+
 async function calcDistance(venue, location) {
   // Normaliza texto: converte para Title Case para melhor geocodificação
   const titleCase = str => str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
@@ -2275,6 +2315,11 @@ async function calcDistance(venue, location) {
   const cleanVenue = String(venue || '').replace(/^\s*(PAV[\s.]+|P\s+)/i, '').trim();
   const cleanLoc = (location && location !== '?') ? location.trim() : '';
   if (!cleanVenue && !cleanLoc) return null;
+  // 1.º: km já confirmados da FPF para este pavilhão
+  _lastKmFromTable = false;
+  const tbl = await loadKmPav();
+  const known = tbl[kmPavKey(venue, location)];
+  if (known > 0) { _lastKmFromTable = true; return known; }
   const v = titleCase(cleanVenue);
   const l = titleCase(cleanLoc);
 
@@ -2615,7 +2660,7 @@ function parseSMS() {
     clearTimeout(timeout);
     if (km !== null) {
       document.getElementById('km-input').value = km;
-      kmStatus.textContent = '✓ Google Maps';
+      kmStatus.textContent = _lastKmFromTable ? '✓ Tabela FPF' : '✓ Google Maps';
       recalculate();
     } else {
       kmStatus.textContent = '⚠️ Não encontrado — introduz manualmente';
@@ -3300,6 +3345,7 @@ async function saveModalKm() {
   if (error) { alert('Erro: ' + error.message); return; }
 
   n.km = km; n.km_total = kmTotal; n.meal_total = mealTotal; n.perda_salarial = perdaSalarial; n.total = total;
+  if (n.source !== 'afb') saveKmPav(n.venue, n.location, km); // aprende os km deste pavilhão
   renderModalCalc(n.my_role, n.competition, km, premio, kmTotal, mealTotal, total, perdaSalarial, n.source);
   _refreshNomeacoes(n);
 }
@@ -3438,6 +3484,7 @@ async function renderStats() {
     db.from('nomeacoes').select('*').order('created_at', { ascending: false }),
     db.from('outros_recibos').select('*').order('date', { ascending: false }),
     db.from('cat_atividades').select('*').order('date', { ascending: false }),
+    loadRealTransfers(),
   ]);
 
   if (!nomRes.error && nomRes.data) {
@@ -3572,11 +3619,54 @@ function renderFinanceSection(elId, label, color, sums, showPerda, games = []) {
     </div>`;
 }
 
-// ── Recebido real por mês (guardado neste dispositivo) ──
-let _incomeAppTotals = {};
-function loadRealReceived() {
-  try { return JSON.parse(localStorage.getItem('real_received') || '{}'); } catch (e) { return {}; }
+// ── Valores reais por mês (guardados na base de dados; localStorage só como cópia local) ──
+const _RT_LS = { recebido: 'real_received', liquido: 'real_net' };
+function _rtLocal(tipo) {
+  try { return JSON.parse(localStorage.getItem(_RT_LS[tipo]) || '{}'); } catch (e) { return {}; }
 }
+function _rtMirror(tipo) {
+  try { localStorage.setItem(_RT_LS[tipo], JSON.stringify(_realTransfers[tipo])); } catch (e) {}
+}
+let _realTransfers = { recebido: _rtLocal('recebido'), liquido: _rtLocal('liquido') };
+async function loadRealTransfers() {
+  try {
+    const { data, error } = await db.from('transferencias_reais').select('tipo,mes,valor');
+    if (error) throw error;
+    const remote = { recebido: {}, liquido: {} };
+    data.forEach(r => { if (remote[r.tipo]) remote[r.tipo][r.mes] = Number(r.valor); });
+    // Migração única: sobe para a BD o que só existia neste dispositivo
+    if (!localStorage.getItem('real_transfers_migrated')) {
+      const up = [];
+      ['recebido', 'liquido'].forEach(t => Object.entries(_rtLocal(t)).forEach(([mes, valor]) => {
+        if (remote[t][mes] === undefined && typeof valor === 'number') { up.push({ tipo: t, mes, valor }); remote[t][mes] = valor; }
+      }));
+      if (up.length) {
+        const r = await db.from('transferencias_reais').upsert(up, { onConflict: 'tipo,mes' });
+        if (r.error) throw r.error;
+      }
+      localStorage.setItem('real_transfers_migrated', '1');
+    }
+    _realTransfers = remote;
+    _rtMirror('recebido'); _rtMirror('liquido');
+  } catch (e) {
+    console.error('transferencias_reais:', e); // mantém a cópia local
+  }
+}
+async function saveRealTransfer(tipo, k, val) {
+  const n = parseFloat(String(val).replace(',', '.'));
+  if (isNaN(n)) delete _realTransfers[tipo][k]; else _realTransfers[tipo][k] = n;
+  _rtMirror(tipo);
+  try {
+    const { error } = isNaN(n)
+      ? await db.from('transferencias_reais').delete().eq('tipo', tipo).eq('mes', k)
+      : await db.from('transferencias_reais').upsert({ tipo, mes: k, valor: n, updated_at: new Date().toISOString() }, { onConflict: 'tipo,mes' });
+    if (error) throw error;
+  } catch (e) {
+    alert('Não foi possível guardar na base de dados: ' + (e.message || e));
+  }
+}
+let _incomeAppTotals = {};
+function loadRealReceived() { return _realTransfers.recebido; }
 function incomeDiffColor(d) {
   return Math.abs(d) < 0.005 ? 'var(--muted)' : d > 0 ? '#22c55e' : '#ef4444';
 }
@@ -3599,21 +3689,16 @@ function updateIncomeTotals() {
   dt.innerHTML = any ? `<span style="color:${incomeDiffColor(d)};">${d > 0.005 ? '+' : ''}${fmt(d)}</span>` : '—';
 }
 function setRealReceived(k, val) {
-  const real = loadRealReceived();
-  const n = parseFloat(String(val).replace(',', '.'));
-  if (isNaN(n)) delete real[k]; else real[k] = n;
-  try { localStorage.setItem('real_received', JSON.stringify(real)); } catch (e) {}
+  saveRealTransfer('recebido', k, val);
   const el = document.getElementById('inc-diff-' + k);
   if (el) el.innerHTML = incomeDiffHTML(k);
   updateIncomeTotals();
 }
 
-// ── Líquido FPF: estimativa de retenção e transferência real (guardada neste dispositivo) ──
+// ── Líquido FPF: estimativa de retenção e transferência real (guardada na base de dados) ──
 const IRS_RETENCAO = 0.23;
 let _netEst = {};
-function loadRealNet() {
-  try { return JSON.parse(localStorage.getItem('real_net') || '{}'); } catch (e) { return {}; }
-}
+function loadRealNet() { return _realTransfers.liquido; }
 function netDiffHTML(k) {
   const v = loadRealNet()[k];
   if (v === undefined || v === null || !_netEst[k]) return '<span style="color:var(--muted);">—</span>';
@@ -3633,16 +3718,70 @@ function updateNetTotals() {
   dt.innerHTML = any ? `<span style="color:${incomeDiffColor(d)};">${d > 0.005 ? '+' : ''}${fmt(d)}</span>` : '—';
 }
 function setRealNet(k, val) {
-  const real = loadRealNet();
-  const n = parseFloat(String(val).replace(',', '.'));
-  if (isNaN(n)) delete real[k]; else real[k] = n;
-  try { localStorage.setItem('real_net', JSON.stringify(real)); } catch (e) {}
+  saveRealTransfer('liquido', k, val);
   const el = document.getElementById('net-diff-' + k);
   if (el) el.innerHTML = netDiffHTML(k);
   updateNetTotals();
 }
 
+// ── Resumo do mês ──
+let _summaryMonth = null;
+function setSummaryMonth(k) { _summaryMonth = k; renderMonthSummary(); }
+function renderMonthSummary() {
+  const el = document.getElementById('s-month-summary');
+  if (!el) return;
+  const mNames = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const mk = d => String(d || '').split('/').slice(1).reverse().join('-');
+  const noms = _allNomeacoesCache.length ? _allNomeacoesCache : _listaCache;
+  const keys = [...new Set([...noms, ..._allRecibosCache, ..._allCatCache].map(x => mk(x.date)).filter(Boolean))].sort().reverse();
+  if (!keys.length) { el.innerHTML = '<div class="empty-state"><div>Sem dados.</div></div>'; return; }
+  const now = new Date();
+  const cur = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  if (!_summaryMonth || !keys.includes(_summaryMonth)) _summaryMonth = keys.includes(cur) ? cur : keys[0];
+  const k = _summaryMonth;
+
+  const inM = l => l.filter(x => mk(x.date) === k);
+  const fpfG = inM(noms).filter(n => !n.source || n.source === 'fpf');
+  const afbG = inM(noms).filter(n => n.source === 'afb');
+  const recF = inM(_allRecibosCache), recC = inM(_allCatCache);
+  const sum = (l, f = 'total') => l.reduce((a, x) => a + (x[f] || 0), 0);
+
+  const grossFpf = sum(fpfG) + sum(recF);
+  const grossAfb = sum(afbG) + sum(recC);
+  const irs = grossFpf * IRS_RETENCAO;
+  const netFpf = grossFpf - irs;
+  const all = [...fpfG, ...afbG, ...recF, ...recC];
+  const paid = sum(all.filter(x => x.paid));
+  const pending = sum(all.filter(x => !x.paid));
+  const real = loadRealNet()[k];
+  const nGames = fpfG.length + afbG.length;
+  const kmDone = sum([...fpfG, ...afbG], 'km');
+
+  const [y, mo] = k.split('-');
+  el.innerHTML = `
+    <div style="margin-bottom:10px;">
+      <select onchange="setSummaryMonth(this.value)" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);padding:6px 10px;font-size:13px;">
+        ${keys.map(x => { const [yy, mm] = x.split('-'); return `<option value="${x}"${x === k ? ' selected' : ''}>${mNames[parseInt(mm) - 1]} ${yy}</option>`; }).join('')}
+      </select>
+    </div>
+    <div class="stats-grid">
+      <div class="big-stat"><div class="label">Total do mês</div><div class="value">${fmt(grossFpf + grossAfb)}</div>
+        <div class="sub">${nGames} jogo${nGames !== 1 ? 's' : ''} · ${fpfG.length} FPF · ${afbG.length} AFB · ${Math.round(kmDone)} km</div></div>
+      <div class="big-stat"><div class="label">FPF bruto</div><div class="value">${fmt(grossFpf)}</div>
+        <div class="sub">IRS ${Math.round(IRS_RETENCAO * 100)}%: −${fmt(irs)}</div></div>
+      <div class="big-stat"><div class="label">FPF líquido previsto</div><div class="value">${fmt(netFpf)}</div>
+        <div class="sub">${real !== undefined ? 'Transferência real: ' + fmt(real) + ' (' + (real - netFpf > 0.005 ? '+' : '') + fmt(real - netFpf) + ')' : 'Sem transferência real registada'}</div></div>
+      <div class="big-stat"><div class="label">AFB</div><div class="value">${fmt(grossAfb)}</div>
+        <div class="sub">${afbG.length} jogo${afbG.length !== 1 ? 's' : ''}${recC.length ? ' · ' + recC.length + ' CAT' : ''}</div></div>
+      <div class="big-stat"><div class="label">Já recebido</div><div class="value" style="color:#22c55e;">${fmt(paid)}</div>
+        <div class="sub">marcado como pago</div></div>
+      <div class="big-stat"><div class="label">Por receber</div><div class="value" style="color:#f59e0b;">${fmt(pending)}</div>
+        <div class="sub">por marcar como pago</div></div>
+    </div>`;
+}
+
 function renderStatsContent() {
+  renderMonthSummary();
   const all  = filterByPeriod(_allNomeacoesCache.length ? _allNomeacoesCache : _listaCache);
   const fpf  = all.filter(n => !n.source || n.source === 'fpf');
   const afb  = all.filter(n => n.source === 'afb');
