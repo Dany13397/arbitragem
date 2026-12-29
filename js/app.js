@@ -343,10 +343,6 @@ function parseOfficials(str, myRole) {
   return officials;
 }
 
-function capitalizeName(str) {
-  return str.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-}
-
 // ──────────────────────────────────────────────
 // AFB PARSER
 // ──────────────────────────────────────────────
@@ -913,12 +909,10 @@ function renderListaContent() {
       <div class="stat-value">${past}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Total a receber</div>
+      <div class="stat-label">Total do período</div>
       <div class="stat-value" style="font-size:18px;">${fmt(totalEur)}</div>
     </div>
   `;
-
-  document.getElementById('lista-financeiro').innerHTML = renderFinanceStatsBlock(_listaCache);
 
   // Filter counter
   const countEl = document.getElementById('filter-count');
@@ -1348,6 +1342,7 @@ function showStatsSub(sub) {
   });
   if (sub === 'jogos') renderStatsContent();
   if (sub === 'recibos') { renderRecibos(); renderCat(); }
+  updateFab();
 }
 
 async function loadAllData() {
@@ -1518,24 +1513,24 @@ function renderFinanceSection(elId, label, color, sums, showPerda, games = []) {
 }
 
 // ── Valores reais por mês (guardados na base de dados; localStorage só como cópia local) ──
-const _RT_LS = { recebido: 'real_received', liquido: 'real_net' };
+const _RT_LS = { liquido: 'real_net' };
 function _rtLocal(tipo) {
   try { return JSON.parse(localStorage.getItem(_RT_LS[tipo]) || '{}'); } catch (e) { return {}; }
 }
 function _rtMirror(tipo) {
   try { localStorage.setItem(_RT_LS[tipo], JSON.stringify(_realTransfers[tipo])); } catch (e) {}
 }
-let _realTransfers = { recebido: _rtLocal('recebido'), liquido: _rtLocal('liquido') };
+let _realTransfers = { liquido: _rtLocal('liquido') };
 async function loadRealTransfers() {
   try {
     const { data, error } = await db.from('transferencias_reais').select('tipo,mes,valor');
     if (error) throw error;
-    const remote = { recebido: {}, liquido: {} };
+    const remote = { liquido: {} };
     data.forEach(r => { if (remote[r.tipo]) remote[r.tipo][r.mes] = Number(r.valor); });
     // Migração única: sobe para a BD o que só existia neste dispositivo
     if (!localStorage.getItem('real_transfers_migrated')) {
       const up = [];
-      ['recebido', 'liquido'].forEach(t => Object.entries(_rtLocal(t)).forEach(([mes, valor]) => {
+      ['liquido'].forEach(t => Object.entries(_rtLocal(t)).forEach(([mes, valor]) => {
         if (remote[t][mes] === undefined && typeof valor === 'number') { up.push({ tipo: t, mes, valor }); remote[t][mes] = valor; }
       }));
       if (up.length) {
@@ -1545,7 +1540,7 @@ async function loadRealTransfers() {
       localStorage.setItem('real_transfers_migrated', '1');
     }
     _realTransfers = remote;
-    _rtMirror('recebido'); _rtMirror('liquido');
+    _rtMirror('liquido');
   } catch (e) {
     console.error('transferencias_reais:', e); // mantém a cópia local
   }
@@ -1563,36 +1558,9 @@ async function saveRealTransfer(tipo, k, val) {
     alert('Não foi possível guardar na base de dados: ' + (e.message || e));
   }
 }
-let _incomeAppTotals = {};
-function loadRealReceived() { return _realTransfers.recebido; }
 function incomeDiffColor(d) {
   return Math.abs(d) < 0.005 ? 'var(--muted)' : d > 0 ? '#22c55e' : '#ef4444';
 }
-function incomeDiffHTML(k) {
-  const v = loadRealReceived()[k];
-  if (v === undefined || v === null) return '<span style="color:var(--muted);">—</span>';
-  const d = v - (_incomeAppTotals[k] || 0);
-  return `<span style="color:${incomeDiffColor(d)};">${d > 0.005 ? '+' : ''}${fmt(d)}</span>`;
-}
-function updateIncomeTotals() {
-  const real = loadRealReceived();
-  let r = 0, a = 0, any = false;
-  Object.keys(_incomeAppTotals).forEach(k => {
-    if (real[k] !== undefined && real[k] !== null) { any = true; r += real[k]; a += _incomeAppTotals[k]; }
-  });
-  const rt = document.getElementById('inc-real-total'), dt = document.getElementById('inc-diff-total');
-  if (!rt || !dt) return;
-  rt.textContent = any ? fmt(r) : '—';
-  const d = r - a;
-  dt.innerHTML = any ? `<span style="color:${incomeDiffColor(d)};">${d > 0.005 ? '+' : ''}${fmt(d)}</span>` : '—';
-}
-function setRealReceived(k, val) {
-  saveRealTransfer('recebido', k, val);
-  const el = document.getElementById('inc-diff-' + k);
-  if (el) el.innerHTML = incomeDiffHTML(k);
-  updateIncomeTotals();
-}
-
 // ── Líquido FPF: estimativa de retenção e transferência real (guardada na base de dados) ──
 const IRS_RETENCAO = 0.23;
 let _netEst = {};
@@ -1625,6 +1593,53 @@ function setRealNet(k, val) {
 // ── Resumo do mês ──
 let _summaryMonth = null;
 function setSummaryMonth(k) { _summaryMonth = k; renderMonthSummary(); }
+// ── Resumo da época (Início) ──
+function renderSeasonSummary() {
+  const el = document.getElementById('s-season-summary');
+  if (!el) return;
+  const noms = _allNomeacoesCache.length ? _allNomeacoesCache : _listaCache;
+  const seasons = [...new Set([...noms, ..._allRecibosCache, ..._allCatCache].map(x => x.date && getSeason(x.date)).filter(Boolean))].sort();
+  if (!seasons.length) { el.innerHTML = ''; return; }
+  const cur = getCurrentSeason();
+  const ep = seasons.includes(cur) ? cur : seasons[seasons.length - 1];
+  document.getElementById('s-season-title').textContent = 'Época ' + ep;
+
+  const inS = l => l.filter(x => x.date && getSeason(x.date) === ep);
+  const games = inS(noms);
+  const recs = [...inS(_allRecibosCache), ...inS(_allCatCache)];
+  const sum = (l, f = 'total') => l.reduce((a, x) => a + (x[f] || 0), 0);
+  const total = sum(games) + sum(recs);
+  const paid = sum([...games, ...recs].filter(x => x.paid));
+  const avg = games.length ? sum(games) / games.length : 0;
+  const km = sum(games, 'km');
+
+  const compMap = {};
+  games.forEach(g => {
+    const c = compMap[g.competition] || (compMap[g.competition] = { count: 0, total: 0, source: g.source || 'fpf', list: [] });
+    c.count++; c.total += g.total || 0; c.list.push(g);
+  });
+  const comps = Object.entries(compMap).sort((a, b) => b[1].count - a[1].count);
+
+  el.innerHTML = `
+    <div class="stats-grid month-summary">
+      <div class="big-stat"><div class="label">Total da época</div><div class="value">${fmt(total)}</div>
+        <div class="sub">${games.length} jogo${games.length !== 1 ? 's' : ''}${recs.length ? ' · ' + recs.length + ' recibo' + (recs.length !== 1 ? 's' : '') : ''}</div></div>
+      <div class="big-stat"><div class="label">Média por jogo</div><div class="value">${fmt(avg)}</div>
+        <div class="sub">só jogos</div></div>
+      <div class="big-stat"><div class="label">Km percorridos</div><div class="value">${Math.round(km).toLocaleString('pt')}</div>
+        <div class="sub">${games.length ? Math.round(km / games.length) : 0} km por jogo</div></div>
+      <div class="big-stat"><div class="label">Já recebido</div><div class="value" style="color:#22c55e;">${fmt(paid)}</div>
+        <div class="sub">${total > 0 ? Math.round(paid / total * 100) : 0}% do total</div></div>
+    </div>
+    ${comps.length ? `<div class="comp-list" style="margin-top:12px;">${comps.map(([comp, d], i) => `
+      <div class="comp-row" ${statClick('ep-comp-' + i, comp + ' — ' + d.source.toUpperCase(), d.list.map(g => gameStatItem(g)), true)}>
+        <span class="badge badge-lp" style="${d.source === 'afb' ? 'background:rgba(79,127,255,.15);color:#4f7fff;border-color:rgba(79,127,255,.3);' : ''}">${_esc(comp)}</span>
+        <span class="comp-name" style="font-size:10px;color:var(--muted);">${d.source.toUpperCase()}</span>
+        <span class="comp-count">${d.count} jogo${d.count !== 1 ? 's' : ''}</span>
+        <span class="comp-total">${fmt(d.total)}</span>
+      </div>`).join('')}</div>` : ''}`;
+}
+
 function renderMonthSummary() {
   const el = document.getElementById('s-month-summary');
   if (!el) return;
@@ -1748,9 +1763,8 @@ function renderStatsContent() {
     const addNet = r => {
       const k = String(r.date || '').split('/').slice(1).reverse().join('-');
       if (!k) return;
-      const m = nm[k] || (nm[k] = { gross: 0, exempt: 0 });
+      const m = nm[k] || (nm[k] = { gross: 0 });
       m.gross  += r.total || 0;
-      m.exempt += r.km_total || 0;
     };
     fpf.forEach(addNet);
     recibosFpf.forEach(addNet);
@@ -1761,7 +1775,7 @@ function renderStatsContent() {
       const m = nm[k];
       const taxable = m.gross; // a FPF retém IRS sobre o valor todo, kms incluídos
       const irs = taxable * IRS_RETENCAO;
-      _netEst[k] = { gross: m.gross, exempt: m.exempt, taxable, irs, net: m.gross - irs };
+      _netEst[k] = { gross: m.gross, taxable, irs, net: m.gross - irs };
     });
     const real = loadRealNet();
     const f = k => _netEst[k];
@@ -1972,6 +1986,7 @@ function showView(name) {
   if (name === 'lista') setJogosFiltro(filtro);
   if (name === 'stats') renderStats();
   if (name === 'ranking') renderClass();
+  updateFab();
 }
 
 // ── Início ──
@@ -1979,6 +1994,7 @@ async function renderInicio() {
   renderNextGameWidget();
   await loadAllData();
   renderMonthSummary();
+  renderSeasonSummary();
 }
 function toggleSmsBox(show) {
   const box = document.getElementById('sms-box');
@@ -1986,6 +2002,35 @@ function toggleSmsBox(show) {
   box.style.display = open ? '' : 'none';
   if (open) setTimeout(() => document.getElementById('sms-input').focus(), 50);
 }
+
+// ── Botão flutuante "+" (Jogos e Dinheiro → Recibos) ──
+function fabOptions() {
+  const v = document.querySelector('.view.active')?.id;
+  if (v === 'view-lista') {
+    const fpf = { label: '+ Jogo FPF', fn: () => openAddManual() };
+    const afb = { label: '+ Jogo AFB', fn: () => openAddManualAfb() };
+    return _jogosFiltro === 'fpf' ? [fpf] : _jogosFiltro === 'afb' ? [afb] : [fpf, afb];
+  }
+  if (v === 'view-stats' && _statsSub === 'recibos') {
+    return [{ label: '+ Recibo FPF', fn: () => openAddRecibo() }, { label: '+ CAT', fn: () => openAddCat() }];
+  }
+  return [];
+}
+function closeFabMenu() { document.getElementById('fab-menu').style.display = 'none'; }
+function updateFab() {
+  document.getElementById('fab-add').style.display = fabOptions().length ? '' : 'none';
+  closeFabMenu();
+}
+function fabAdd() {
+  const o = fabOptions();
+  if (!o.length) return;
+  if (o.length === 1) { o[0].fn(); return; }
+  const m = document.getElementById('fab-menu');
+  if (m.style.display !== 'none') { closeFabMenu(); return; }
+  m.innerHTML = o.map((x, i) => `<button class="btn btn-primary" onclick="fabPick(${i})">${x.label}</button>`).join('');
+  m.style.display = 'flex';
+}
+function fabPick(i) { const o = fabOptions(); closeFabMenu(); if (o[i]) o[i].fn(); }
 
 // ── Jogos: filtro FPF | AFB | Todos ──
 function setJogosFiltro(f) {
@@ -1999,6 +2044,7 @@ function setJogosFiltro(f) {
   });
   if (f !== 'afb') renderLista();
   if (f !== 'fpf') renderAfb();
+  updateFab();
 }
 
 // ──────────────────────────────────────────────
@@ -2293,49 +2339,6 @@ async function saveRecibo() {
   renderRecibos();
 }
 
-function sumFinanceList(list) {
-  return {
-    total:      list.reduce((s, r) => s + (r.total || 0), 0),
-    km_total:   list.reduce((s, r) => s + (r.km_total || 0), 0),
-    meal_total: list.reduce((s, r) => s + (r.meal_total || 0), 0),
-    perda:      list.reduce((s, r) => s + (r.perda_salarial || 0), 0),
-  };
-}
-
-function renderFinanceStatsBlock(data) {
-  const now = new Date();
-  const curM = now.getMonth() + 1, curY = now.getFullYear();
-  const monthPending = data.filter(r => {
-    const [, m, y] = (r.date || '').split('/');
-    return !r.paid && parseInt(m) === curM && parseInt(y) === curY;
-  });
-  const seasonPaid = data.filter(r => r.paid && getSeason(r.date) === getCurrentSeason());
-
-  const sMonth  = sumFinanceList(monthPending);
-  const sSeason = sumFinanceList(seasonPaid);
-
-  const breakdown = s => `
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
-      <span style="font-size:11px;color:var(--muted);">🚗 Kms <b style="color:var(--text);">${fmt(s.km_total)}</b></span>
-      <span style="font-size:11px;color:var(--muted);">🍽️ Refeição <b style="color:var(--text);">${fmt(s.meal_total)}</b></span>
-      <span style="font-size:11px;color:var(--muted);">💼 Perda Sal. <b style="color:var(--text);">${fmt(s.perda)}</b></span>
-    </div>`;
-
-  return `
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:16px;">
-      <div class="stat-card">
-        <div class="stat-label">A Receber Este Mês</div>
-        <div class="stat-value" style="font-size:20px;">${fmt(sMonth.total)}</div>
-        ${breakdown(sMonth)}
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Recebido Esta Época</div>
-        <div class="stat-value" style="font-size:20px;color:#22c55e;">${fmt(sSeason.total)}</div>
-        ${breakdown(sSeason)}
-      </div>
-    </div>`;
-}
-
 async function renderRecibos() {
   const el = document.getElementById('recibos-content');
   const { data, error } = await db.from('outros_recibos').select('*').order('date', { ascending: false });
@@ -2347,7 +2350,7 @@ async function renderRecibos() {
 
   _recibosCache = data;
 
-  el.innerHTML = renderFinanceStatsBlock(data) + data.map(r => {
+  el.innerHTML = data.map(r => {
     const [d, m, y] = (r.date || '').split('/');
     const dayNum   = d || '?';
     const monthStr = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][parseInt(m)-1] || '';
@@ -3067,11 +3070,9 @@ async function renderAfb() {
       <div class="stat-value">${afbPast}</div>
     </div>
     <div class="stat-card">
-      <div class="stat-label">Total AFB</div>
+      <div class="stat-label">Total do período</div>
       <div class="stat-value" style="font-size:18px;">${fmt(afbTotal)}</div>
     </div>`;
-
-  document.getElementById('afb-financeiro').innerHTML = renderFinanceStatsBlock(list);
 
   if (list.length === 0) {
     cont.innerHTML = '<div class="empty-state"><div class="icon">🏟️</div><div>Sem nomeações AFB.</div></div>';

@@ -85,6 +85,9 @@
 </div>
 
 
+<div class="fab-menu" id="fab-menu" style="display:none;"></div>
+<button class="fab" id="fab-add" style="display:none;" onclick="fabAdd()" aria-label="Adicionar">＋</button>
+
 <nav class="bottom-nav" id="bottom-nav">
   <button class="nav-btn active" id="nav-nova" onclick="showView('nova')">
     <span class="nav-icon">🏠</span>
@@ -219,6 +222,11 @@
       <div id="s-month-summary"></div>
     </div>
 
+    <div class="stats-section" style="margin-top:8px;">
+      <div class="section-title" id="s-season-title">Esta época</div>
+      <div id="s-season-summary"></div>
+    </div>
+
   </div>
 </div>
 
@@ -267,7 +275,6 @@
         </div>
       </div>
       <div class="stats-row" id="stats-row"></div>
-      <div id="lista-financeiro"></div>
       <div id="lista-content"></div>
     </div>
 
@@ -277,7 +284,6 @@
         <button class="btn btn-primary" style="padding:8px 14px;font-size:13px;" onclick="openAddManualAfb()">+ Adicionar</button>
       </div>
       <div class="stats-row" id="afb-stats-row"></div>
-      <div id="afb-financeiro"></div>
       <div id="afb-content"></div>
     </div>
 

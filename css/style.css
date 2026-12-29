@@ -951,3 +951,17 @@
 .month-summary .big-stat { padding: 14px; }
 .month-summary .big-stat .value { font-size: 22px; }
 .month-summary .big-stat .sub { font-size: 11px; }
+
+/* ── Botão flutuante "+" ── */
+.fab {
+  position: fixed; right: 16px; bottom: calc(68px + env(safe-area-inset-bottom));
+  width: 56px; height: 56px; border-radius: 50%; border: none;
+  background: var(--accent); color: #fff; font-size: 30px; line-height: 1;
+  box-shadow: 0 4px 14px rgba(0,0,0,.45); z-index: 45; cursor: pointer; touch-action: manipulation;
+}
+.fab:active { transform: scale(.94); }
+.fab-menu {
+  position: fixed; right: 16px; bottom: calc(132px + env(safe-area-inset-bottom));
+  flex-direction: column; gap: 8px; z-index: 45;
+}
+.fab-menu .btn { box-shadow: 0 4px 14px rgba(0,0,0,.45); white-space: nowrap; }
